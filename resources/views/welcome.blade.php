@@ -290,10 +290,10 @@
                         <a class="nav-link" href="{{ route('admission.show') }}">Admissions</a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link" href="{{ route('status') }}">Check Status</a>
+                        <a class="nav-link" href="{{ route('login') }}">Login</a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link" href="{{ route('admin.login') }}">Admin</a>
+                        <a class="nav-link" href="{{ route('login') }}">Admin</a>
                     </li>
                 </ul>
             </div>
@@ -470,7 +470,7 @@
                 <div class="col-lg-3 col-md-6 mb-4">
                     <h5>Contact Us</h5>
                     <ul class="list-unstyled">
-                        <li><i class="fas fa-map-marker-alt me-2"></i> 123 Education St, Academic City</li>
+                        <li><i class="fas fa-map-marker-alt me-2"></i> 123 Education St, Anarkali City</li>
                         <li><i class="fas fa-phone me-2"></i> (123) 456-7890</li>
                         <li><i class="fas fa-envelope me-2"></i> info@fazolyat.edu</li>
                     </ul>

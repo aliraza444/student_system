@@ -9,18 +9,19 @@ class Student extends Model
 {
     use HasFactory;
 
-    /**
-     * The attributes that are mass assignable.
-     *
-     * @var array<int, string>
-     */
     protected $fillable = [
-        'name',
-        'email',
-        'phone',
         'previous_degree',
+        'institution',
+        'graduation_year',
         'cnic_path',
         'degree_path',
-        'profile_pic'
+        'profile_pic',
+        'user_id',
+        'status',
     ];
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
 }

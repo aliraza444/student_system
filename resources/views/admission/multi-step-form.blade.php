@@ -293,7 +293,7 @@
 
             <!-- Form Content -->
             <div class="form-content">
-                <form id="admissionForm" method="POST" action="{{ route('admission.post') }}" enctype="multipart/form-data">
+               <form id="admissionForm" method="POST" action="{{ Auth::check() ? route('profile.update') : route('admission.post') }}" enctype="multipart/form-data">
                     @csrf
 
                     <!-- Step 1 -->
@@ -314,6 +314,11 @@
                             <input type="tel" class="form-control" id="phone" name="phone" pattern="03[0-4][0-9]{8}" maxlength="11" required title="Phone number must be exactly 11 digits starting with 03 followed by a digit from 0-4 (e.g., 03001234567)" placeholder="03001234567" value="{{ old('phone', Session::get('admission.phone')) }}">
                             <div class="error-message text-danger" id="phone-error"></div>
                         </div>
+                        <div class="mb-3">
+        <label for="password" class="form-label">Password</label>
+        <input type="password" class="form-control" id="password" name="password" required placeholder="At least 8 characters">
+        <div class="error-message text-danger" id="password-error"></div>
+    </div>
                     </div>
 
                     <!-- Step 2 -->
@@ -487,45 +492,87 @@
                     showErrors({ general: ['An error occurred. Please try again.'] });
                 }
             }
+async function validateAndNext() {
+    const formData = new FormData(form);
+    formData.append('step', currentStep.toString());
 
-            async function submitForm() {
-                const formData = new FormData(form);
-                formData.append('step', '3');
+    clearErrors();
 
-                loadingIndicator.style.display = 'block';
-                submitBtn.disabled = true;
-                nextBtn.disabled = true;
-                backBtn.disabled = true;
-
-                try {
-                    const response = await fetch("{{ route('admission.post') }}", {
-                        method: "POST",
-                        body: formData,
-                        headers: {
-                            "Accept": "application/json"
-                        }
-                    });
-
-                    const result = await response.json();
-
-                    if (response.ok && result.success) {
-                        window.location.href = result.redirect;
-                    } else {
-                        if (result.errors) {
-                            showErrors(result.errors);
-                        }
-                        console.error('Submission failed:', result);
-                    }
-                } catch (error) {
-                    console.error('Submission error:', error);
-                    showErrors({ general: ['An error occurred during submission. Please try again.'] });
-                } finally {
-                    loadingIndicator.style.display = 'none';
-                    submitBtn.disabled = false;
-                    nextBtn.disabled = false;
-                    backBtn.disabled = false;
-                }
+    try {
+        const response = await fetch(form.action, { // Use form.action instead of hardcoding route
+            method: "POST",
+            body: formData,
+            headers: {
+                "Accept": "application/json",
+                "X-CSRF-TOKEN": document.querySelector('input[name="_token"]').value
             }
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            console.error('Validation errors:', result.errors);
+            if (result.errors) {
+                showErrors(result.errors);
+            } else {
+                showErrors({ general: ['Server error. Please try again.'] });
+            }
+            return;
+        }
+
+        if (result.success) {
+            currentStep = result.nextStep || currentStep + 1;
+            showStep(currentStep);
+            updateProgressBar();
+        } else {
+            console.error('Unexpected response:', result);
+            showErrors({ general: ['Unexpected response from server.'] });
+        }
+    } catch (error) {
+        console.error('Validation error:', error);
+        showErrors({ general: ['An error occurred. Please try again.'] });
+    }
+}
+
+async function submitForm() {
+    const formData = new FormData(form);
+    formData.append('step', '3');
+
+    loadingIndicator.style.display = 'block';
+    submitBtn.disabled = true;
+    nextBtn.disabled = true;
+    backBtn.disabled = true;
+
+    try {
+        const response = await fetch(form.action, { // Use form.action
+            method: "POST",
+            body: formData,
+            headers: {
+                "Accept": "application/json",
+                "X-CSRF-TOKEN": document.querySelector('input[name="_token"]').value
+            }
+        });
+
+        const result = await response.json();
+
+        if (response.ok && result.success) {
+            window.location.href = result.redirect;
+        } else {
+            if (result.errors) {
+                showErrors(result.errors);
+            }
+            console.error('Submission failed:', result);
+        }
+    } catch (error) {
+        console.error('Submission error:', error);
+        showErrors({ general: ['An error occurred during submission. Please try again.'] });
+    } finally {
+        loadingIndicator.style.display = 'none';
+        submitBtn.disabled = false;
+        nextBtn.disabled = false;
+        backBtn.disabled = false;
+    }
+}
 
             function clearErrors() {
                 document.querySelectorAll('.error-message').forEach(el => el.textContent = '');

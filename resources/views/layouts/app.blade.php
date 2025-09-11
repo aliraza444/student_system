@@ -102,10 +102,10 @@
                         <a class="nav-link" href="{{ route('admission.show') }}">Admissions</a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link" href="{{ route('status') }}">Check Status</a>
+                        <a class="nav-link" href="{{ route('login') }}">Login</a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link" href="{{ route('admin.login') }}">Admin</a>
+                        <a class="nav-link" href="{{ route('login') }}">Admin</a>
                     </li>
                 </ul>
             </div>

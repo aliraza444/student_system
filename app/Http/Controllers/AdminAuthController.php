@@ -14,10 +14,9 @@ class AdminAuthController extends Controller
         $this->middleware('auth:admin')->except(['showLoginForm', 'login']);
     }
 
-    // Authentication Methods
     public function showLoginForm()
     {
-        return view('admin.login');
+        return view('login'); // Using generic login view
     }
 
     public function login(Request $request)
@@ -27,9 +26,16 @@ class AdminAuthController extends Controller
             'password' => 'required',
         ]);
 
+        // Try admin login
         if (Auth::guard('admin')->attempt($credentials, $request->filled('remember'))) {
             $request->session()->regenerate();
-            return redirect()->intended(route('admin.index'))->with('success', 'Logged in successfully.');
+            return redirect()->intended(route('admin.index'))->with('success', 'Logged in as Admin.');
+        }
+
+        // Try student login
+        if (Auth::attempt($credentials, $request->filled('remember'))) {
+            $request->session()->regenerate();
+            return redirect()->intended(route('status'))->with('success', 'Logged in as Student.');
         }
 
         return back()->withErrors([
@@ -39,35 +45,38 @@ class AdminAuthController extends Controller
 
     public function logout(Request $request)
     {
-        Auth::guard('admin')->logout();
+        if (Auth::guard('admin')->check()) {
+            Auth::guard('admin')->logout();
+        } elseif (Auth::check()) {
+            Auth::logout();
+        }
+
         $request->session()->invalidate();
         $request->session()->regenerateToken();
-        return redirect()->route('admin.login')->with('success', 'Logged out successfully.');
+        return redirect()->route('login')->with('success', 'Logged out successfully.');
     }
 
-    // Dashboard Methods
-   public function index(Request $request)
-{
-    $filter = $request->get('status'); // e.g. "approved", "rejected", "pending"
+    public function index(Request $request)
+    {
+        $filter = $request->get('status'); // e.g., "approved", "rejected", "pending"
 
-    if ($filter) {
-        $students = Student::where('status', $filter)->get();
-    } else {
-        $students = Student::all();
+        if ($filter) {
+            $students = Student::with('user')->where('status', $filter)->get();
+        } else {
+            $students = Student::with('user')->get();
+        }
+
+        $total = Student::count();
+        $pending = Student::where('status', 'pending')->count();
+        $approved = Student::where('status', 'approved')->count();
+        $rejected = Student::where('status', 'rejected')->count();
+
+        return view('admin.index', compact('students', 'total', 'pending', 'approved', 'rejected'));
     }
-
-    $total = Student::count();
-    $pending = Student::where('status', 'pending')->count();
-    $approved = Student::where('status', 'approved')->count();
-    $rejected = Student::where('status', 'rejected')->count();
-
-    return view('admin.index', compact('students', 'total', 'pending', 'approved', 'rejected'));
-}
-
 
     public function edit($id)
     {
-        $student = Student::findOrFail($id);
+        $student = Student::with('user')->findOrFail($id);
         return view('admin.edit', compact('student'));
     }
 

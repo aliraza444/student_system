@@ -4,50 +4,48 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use App\Models\Student;
+use App\Models\User;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Auth;
 
 class AdmissionController extends Controller
 {
-    /**
-     * Show the multi-step admission form.
-     */
     public function showForm()
     {
         return view('admission.multi-step-form');
     }
 
-    /**
-     * Handle form validation for each step and final submission.
-     */
     public function postForm(Request $request)
     {
-        // Get the current step from the request
         $step = $request->input('step');
 
         switch ($step) {
             case '1':
                 $rules = [
                     'name' => 'required|string|max:255',
-                    'email' => 'required|email|unique:students,email',
+                    'email' => 'required|email|unique:users,email',
                     'phone' => [
                         'required',
                         'string',
                         'regex:/^03[0-4][0-9]{8}$/',
                         'size:11'
                     ],
+                    'password' => 'required|string|min:8',
                 ];
                 $messages = [
-                    'phone.regex' => 'The phone number must be a valid Pakistani number starting with 03 followed by a digit from 0-4 and exactly 9 more digits (e.g., 03001234567).',
+                    'phone.regex' => 'The phone number must be a valid Pakistani number (e.g., 03001234567).',
                     'phone.size' => 'The phone number must be exactly 11 digits.'
                 ];
                 break;
             case '2':
                 $rules = [
                     'previous_degree' => 'required|string|max:255',
+                    'institution' => 'nullable|string|max:255',
+                    'graduation_year' => 'nullable|integer|min:1980|max:2030',
                 ];
                 $messages = [];
                 break;
@@ -72,15 +70,13 @@ class AdmissionController extends Controller
             ], 422);
         }
 
-        // Store form data in session for steps 1 and 2
         if (in_array($step, ['1', '2'])) {
-            $data = $request->except(['_token', 'step', 'cnic', 'degree']);
+            $data = $request->except(['_token', 'step', 'cnic', 'degree', 'photo']);
             Log::info('Storing session data for step ' . $step, $data);
             Session::put('admission', array_merge(Session::get('admission', []), $data));
             return response()->json(['success' => true, 'nextStep' => (int)$step + 1]);
         }
 
-        // Handle final submission for step 3
         if ($step === '3') {
             return $this->submitApplication($request);
         }
@@ -88,57 +84,49 @@ class AdmissionController extends Controller
         return response()->json(['success' => false, 'errors' => ['step' => ['Invalid step.']]], 422);
     }
 
-    /**
-     * Handle the final submission of the application.
-     */
     private function submitApplication(Request $request)
     {
         try {
-            // Verify storage disk
             if (!Storage::disk('public')->getDriver()) {
                 throw new \Exception('Public disk is not properly configured.');
             }
 
-            // Store uploaded files
             $cnicPath = $request->file('cnic')->store('uploads/cnic', 'public');
             $degreePath = $request->file('degree')->store('uploads/degree', 'public');
-            $profile_pic = $request->file('photo')->store('uploads/photo', 'public');
+            $profilePic = $request->file('photo')->store('uploads/photo', 'public');
 
-            // Get session data
             $data = Session::get('admission', []);
             Log::info('Session data for submission', $data);
 
-            // Validate session data before saving
-            if (empty($data['name']) || empty($data['email']) || empty($data['phone']) || empty($data['previous_degree'])) {
+            if (empty($data['name']) || empty($data['email']) || empty($data['phone']) || empty($data['previous_degree']) || empty($data['password'])) {
                 return response()->json([
                     'success' => false,
                     'errors' => ['session' => ['Incomplete form data. Please start over.']]
                 ], 422);
             }
 
-
-            // Save to database
-            $student = Student::create([
+            $user = User::create([
                 'name' => $data['name'],
                 'email' => $data['email'],
+                'password' => Hash::make($data['password']),
                 'phone' => $data['phone'],
+            ]);
+
+            $student = Student::create([
                 'previous_degree' => $data['previous_degree'],
+                'institution' => $data['institution'] ?? null,
+                'graduation_year' => $data['graduation_year'] ?? null,
                 'cnic_path' => $cnicPath,
                 'degree_path' => $degreePath,
-                'profile_pic' => $profile_pic,
-                'user_id' => Auth::id(), // Nullable for unauthenticated users
+                'profile_pic' => $profilePic,
+                'user_id' => $user->id,
+                'status' => 'pending',
             ]);
-//             if ($request->hasFile('profile_pic')) {
-//     $file = $request->file('profile_pic');
-//     $path = $file->store('profile_pics', 'public'); // storage/app/public/profile_pics
-//     $student->profile_pic = $path;
-// }
 
-
-            // Clear session data
             Session::forget('admission');
 
-            return response()->json(['success' => true, 'redirect' => route('status')]);
+            Auth::login($user);
+            return response()->json(['success' => true, 'redirect' => route('/')]); // Changed to home
         } catch (\Exception $e) {
             Log::error('Submission error: ' . $e->getMessage());
             return response()->json([
@@ -148,30 +136,158 @@ class AdmissionController extends Controller
         }
     }
 
-    /**
-     * Show the status check page.
-     */
-    public function checkStatus()
+    public function showStatus()
     {
-        return view('admission.status');
+        $user = Auth::user();
+        if (!$user || !$user->student) {
+            return redirect()->route('login')->with('error', 'Please login to view your status.');
+        }
+
+        $student = $user->student;
+        return view('admission.status-result', compact('student'));
     }
 
-    /**
-     * Handle status check submission.
-     */
-    public function postCheckStatus(Request $request)
+    public function editProfile()
     {
-        $request->validate([
-            'email' => 'required|email'
+        $user = Auth::user();
+        if (!$user || !$user->student) {
+            return redirect()->route('login')->with('error', 'Please login to edit your profile.');
+        }
+
+        $student = $user->student;
+        Session::put('admission', [
+            'name' => $user->name,
+            'email' => $user->email,
+            'phone' => $user->phone,
+            'previous_degree' => $student->previous_degree,
+            'institution' => $student->institution,
+            'graduation_year' => $student->graduation_year,
         ]);
 
-        // Remove user_id check for public access
-        $student = Student::where('email', $request->email)->first();
+        return view('admission.multi-step-form', compact('student'));
+    }
 
-        if ($student) {
-            return view('admission.status-result', compact('student'));
-        } else {
-            return back()->with('error', 'No record found for this email.');
+    public function updateProfile(Request $request)
+    {
+        $step = $request->input('step');
+
+        switch ($step) {
+            case '1':
+                $rules = [
+                    'name' => 'required|string|max:255',
+                    'email' => 'required|email|unique:users,email,' . Auth::id(),
+                    'phone' => [
+                        'required',
+                        'string',
+                        'regex:/^03[0-4][0-9]{8}$/',
+                        'size:11'
+                    ],
+                    'password' => 'nullable|string|min:8',
+                ];
+                $messages = [
+                    'phone.regex' => 'The phone number must be a valid Pakistani number (e.g., 03001234567).',
+                    'phone.size' => 'The phone number must be exactly 11 digits.'
+                ];
+                break;
+            case '2':
+                $rules = [
+                    'previous_degree' => 'required|string|max:255',
+                    'institution' => 'nullable|string|max:255',
+                    'graduation_year' => 'nullable|integer|min:1980|max:2030',
+                ];
+                $messages = [];
+                break;
+            case '3':
+                $rules = [
+                    'cnic' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:2048',
+                    'degree' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:2048',
+                    'photo' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:2048',
+                ];
+                $messages = [];
+                break;
+            default:
+                return response()->json(['success' => false, 'errors' => ['step' => ['Invalid step.']]], 422);
         }
+
+        $validator = Validator::make($request->all(), $rules, $messages);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'errors' => $validator->errors()
+            ], 422);
+        }
+
+        if (in_array($step, ['1', '2'])) {
+            $data = $request->except(['_token', 'step', 'cnic', 'degree', 'photo']);
+            Log::info('Storing session data for step ' . $step, $data);
+            Session::put('admission', array_merge(Session::get('admission', []), $data));
+            return response()->json(['success' => true, 'nextStep' => (int)$step + 1]);
+        }
+
+        if ($step === '3') {
+            $user = Auth::user();
+            $student = $user->student;
+
+            if (!$user || !$student) {
+                return response()->json([
+                    'success' => false,
+                    'errors' => ['session' => ['User or student data not found.']]
+                ], 422);
+            }
+
+            try {
+                $data = Session::get('admission', []);
+
+                $userData = [
+                    'name' => $data['name'] ?? $user->name,
+                    'email' => $data['email'] ?? $user->email,
+                    'phone' => $data['phone'] ?? $user->phone,
+                ];
+                if (!empty($data['password'])) {
+                    $userData['password'] = Hash::make($data['password']);
+                }
+                $user->update($userData);
+
+                $studentData = [
+                    'previous_degree' => $data['previous_degree'] ?? $student->previous_degree,
+                    'institution' => $data['institution'] ?? $student->institution,
+                    'graduation_year' => $data['graduation_year'] ?? $student->graduation_year,
+                ];
+
+                if ($request->hasFile('cnic')) {
+                    if ($student->cnic_path) {
+                        Storage::disk('public')->delete($student->cnic_path);
+                    }
+                    $studentData['cnic_path'] = $request->file('cnic')->store('uploads/cnic', 'public');
+                }
+                if ($request->hasFile('degree')) {
+                    if ($student->degree_path) {
+                        Storage::disk('public')->delete($student->degree_path);
+                    }
+                    $studentData['degree_path'] = $request->file('degree')->store('uploads/degree', 'public');
+                }
+                if ($request->hasFile('photo')) {
+                    if ($student->profile_pic) {
+                        Storage::disk('public')->delete($student->profile_pic);
+                    }
+                    $studentData['profile_pic'] = $request->file('photo')->store('uploads/photo', 'public');
+                }
+
+                $student->update($studentData);
+
+                Session::forget('admission');
+
+                return response()->json(['success' => true, 'redirect' => route('status')]);
+            } catch (\Exception $e) {
+                Log::error('Profile update error: ' . $e->getMessage());
+                return response()->json([
+                    'success' => false,
+                    'errors' => ['general' => ['Failed to update profile: ' . $e->getMessage()]]
+                ], 500);
+            }
+        }
+
+        return response()->json(['success' => false, 'errors' => ['step' => ['Invalid step.']]], 422);
     }
 }
